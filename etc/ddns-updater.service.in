@@ -1,0 +1,12 @@
+[Unit]
+Description=Dynamic DNS Updater
+Wants=network-online.target
+After=network-online.target nss-lookup.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/ddns-updater <config.json>
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

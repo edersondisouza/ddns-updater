@@ -1,0 +1,8 @@
+{
+    "latency": 300,
+    "domain": "",
+    "cloudflare": {
+        "zone": "",
+        "token": ""
+    }
+}
