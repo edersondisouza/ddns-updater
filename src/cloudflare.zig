@@ -33,6 +33,7 @@ pub fn updateDDNS(allocator: std.mem.Allocator, config: ddnsu.Config, new_ip: []
 
     const zone_id = blk: {
         const zones_url = try std.fmt.allocPrint(allocator, "https://api.cloudflare.com/client/v4/zones?name={s}", .{config.cloudflare.zone});
+        defer allocator.free(zones_url);
         var body: std.Io.Writer.Allocating = .init(allocator);
         defer body.deinit();
 
@@ -92,6 +93,8 @@ pub fn updateDDNS(allocator: std.mem.Allocator, config: ddnsu.Config, new_ip: []
             try allocator.dupe(u8, result.result[0].content),
         };
     };
+    defer allocator.free(dns_record_id);
+    defer allocator.free(current_ip);
 
     if (mem.eql(u8, new_ip, current_ip)) {
         std.log.debug("IP is up to date", .{});
