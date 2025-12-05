@@ -6,11 +6,9 @@ const upnp = @import("upnp.zig");
 const cloudflare = @import("cloudflare.zig");
 
 const mem = std.mem;
+const posix = std.posix;
 
-const nsec = 1;
-const usec = 1000 * nsec;
-const msec = 1000 * usec;
-const sec = 1000 * msec;
+var running = true;
 
 pub const Config = struct {
     latency: u64,
@@ -23,11 +21,47 @@ pub const Config = struct {
     };
 };
 
+fn handleSigInt(sig: i32, info: *const posix.siginfo_t, ctx_ptr: ?*anyopaque) callconv(.c) void {
+    _ = sig;
+    _ = info;
+    _ = ctx_ptr;
+
+    running = false;
+}
+
+// Rolling our own sleep so we can be interrupted by the signal - so ^C doesn't wait the whole sleep to work
+fn sleep(nanoseconds: u64) void {
+    var duration = posix.timespec{
+        .sec = std.math.cast(std.posix.time_t, nanoseconds / std.time.ns_per_s) orelse std.math.maxInt(std.posix.time_t),
+        .nsec = std.math.cast(std.posix.time_t, nanoseconds % std.time.ns_per_s) orelse 999_999_999,
+    };
+    var rem: posix.timespec = undefined;
+
+    while (true) {
+        switch (posix.errno(posix.system.nanosleep(&duration, &rem))) {
+            .INTR => {
+                if (!running) return;
+                duration = rem;
+                continue;
+            },
+            .FAULT => unreachable,
+            .INVAL => unreachable,
+            else => return,
+        }
+    }
+}
+
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}).init;
     defer _ = gpa.deinit();
 
     const allocator = gpa.allocator();
+    const act: posix.Sigaction = .{
+        .handler = .{ .sigaction = handleSigInt },
+        .mask = posix.sigemptyset(),
+        .flags = (posix.SA.SIGINFO),
+    };
+    posix.sigaction(posix.SIG.INT, &act, null);
 
     const config_json = blk: {
         if (std.os.argv.len != 2) {
@@ -51,7 +85,7 @@ pub fn main() !void {
 
     var last_ip_buffer: [16]u8 = undefined;
     var last_ip: ?[]const u8 = null;
-    outer: while (true) : (std.Thread.sleep(config.latency * sec)) {
+    outer: while (running) : (sleep(config.latency * std.time.ns_per_s)) {
         const external_ip = upnp.getExternalIP(allocator) catch |err| {
             std.log.warn("Could not get external IP: {}", .{err});
             if (@errorReturnTrace()) |trace| {
