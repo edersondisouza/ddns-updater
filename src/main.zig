@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025 Ederson de Souza
 
+const builtin = @import("builtin");
 const std = @import("std");
 const upnp = @import("upnp.zig");
 const cloudflare = @import("cloudflare.zig");
@@ -52,10 +53,17 @@ fn sleep(nanoseconds: u64) void {
 }
 
 pub fn main() !void {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}).init;
-    defer _ = gpa.deinit();
+    var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
+    const allocator, const is_debug = allocator: {
+        break :allocator switch (builtin.mode) {
+            .Debug, .ReleaseSafe => .{ debug_allocator.allocator(), true },
+            .ReleaseFast, .ReleaseSmall => .{ std.heap.smp_allocator, false },
+        };
+    };
+    defer if (is_debug) {
+        _ = debug_allocator.deinit();
+    };
 
-    const allocator = gpa.allocator();
     const act: posix.Sigaction = .{
         .handler = .{ .sigaction = handleSigInt },
         .mask = posix.sigemptyset(),
